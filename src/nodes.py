@@ -11,6 +11,7 @@ Features:
 
 import os
 import json
+import traceback
 from typing import List, Dict, Optional
 from datetime import datetime
 from pathlib import Path
@@ -50,6 +51,27 @@ llm = ChatOpenAI(
         }
     }
 )
+
+
+# ============================================================
+# VISION ANALYSIS PROMPT (for topology description, not SPICE generation)
+# ============================================================
+
+VISION_ANALYSIS_PROMPT = """You are an expert analog circuit designer acting as a topology analyst.
+
+Your task is to **analyze the provided circuit schematic images** to support the generation of a structured netlist.
+
+Please provide a detailed technical description of the circuit in the images:
+1. **Topology Identification**: Identify the overall architecture (e.g., "Two-stage Miller OTA", "LDO with PMOS pass device").
+2. **Component Listing**: List visible components (MOSFETs, Resistors, Capacitors) with their labels (e.g., M1, R1, Cc) and approximate roles.
+3. **Connectivity Analysis**: Describe how key nodes are connected (e.g., "M1 drain connects to M2 source", "Compensation capacitor Cc is between output and gate of MP").
+4. **Parameter Extraction**: Note any visible values (W/L ratios, resistance, capacitance) or bias conditions.
+
+**Output Requirement**:
+- Provide ONLY the technical analysis text.
+- Do NOT generate SPICE code.
+- This analysis will be used as context for a structured data generator.
+"""
 
 
 # ============================================================
@@ -392,13 +414,15 @@ def retrieve_node(state: AgentState) -> dict:
 
 def generate_netlist_node(state: AgentState) -> dict:
     """
-    Generate the SPICE netlist with support for:
-    1. Vision-enhanced generation (Gemini + circuit images)
-    2. Small-signal model generation
-    3. Structured generation (Text-to-JSON-to-SPICE)
+    Generate the SPICE netlist using Vision-Assisted Unified Structured Generation Flow:
+    
+    1. Vision Analysis: Use Gemini to analyze circuit images (output: text description)
+    2. Context Merge: Combine visual analysis with RAG context
+    3. Structured Generation: Use LLM to generate CircuitTopology JSON
+    4. SPICE Conversion: Convert topology to SPICE netlist
     """
     print("\n" + "="*60)
-    print("⚡ GENERATE NETLIST NODE (Multimodal + Structured)")
+    print("⚡ GENERATE NETLIST NODE (Vision-Assisted Structured Flow)")
     print("="*60)
     
     # Check for retry with feedback
@@ -409,13 +433,14 @@ def generate_netlist_node(state: AgentState) -> dict:
         query = state["user_query"]
         print(f"📝 Processing query: {query}")
     
+    # ================================================================
+    # Step 0: Prepare Context
+    # ================================================================
     context = state.get("retrieved_context", "")
     retrieved_images = state.get("retrieved_images", [])
     retrieved_formulas = state.get("retrieved_formulas", [])
-    design_mode = state.get("design_mode", "transistor")
     
-    print(f"🔧 Design Mode: {design_mode}")
-    print(f"📚 Context: {len(context)} chars")
+    print(f"📚 RAG Context: {len(context)} chars")
     print(f"🖼️  Images: {len(retrieved_images)}")
     print(f"📐 Formulas: {len(retrieved_formulas)}")
     
@@ -423,93 +448,72 @@ def generate_netlist_node(state: AgentState) -> dict:
     all_images = retrieved_images + retrieved_formulas
     
     # ================================================================
-    # Strategy 1: Vision-Enhanced Generation with Gemini
+    # Step 1: Vision Analysis (Gemini generates TEXT description, NOT SPICE)
     # ================================================================
+    visual_analysis_text = ""
+    
     if all_images:
-        print("\n🔮 Attempting Vision-Enhanced Generation with Gemini...")
+        print("\n🔮 Step 1: Vision Analysis with Gemini...")
         
         try:
             gemini = get_gemini_model()
             
             if gemini.is_available():
-                # Build vision prompt
-                vision_prompt = VISION_GENERATION_PROMPT.format(
-                    context=context if context else "No retrieved context.",
-                    query=query
-                )
-                
                 # Filter existing images
                 valid_images = [img for img in all_images if os.path.exists(img)]
                 
                 if valid_images:
-                    print(f"  📸 Using {len(valid_images)} images for visual analysis")
+                    print(f"  📸 Analyzing {len(valid_images)} images...")
                     
-                    response = gemini.chat_with_images(vision_prompt, valid_images)
+                    # Use VISION_ANALYSIS_PROMPT to get text description (not SPICE!)
+                    response = gemini.chat_with_images(VISION_ANALYSIS_PROMPT, valid_images)
                     
                     if response and not response.startswith("[Gemini"):
-                        print("✅ Vision-enhanced generation successful!")
+                        visual_analysis_text = response
+                        print("  ✓ Visual analysis completed")
+                        print(f"  📝 Analysis length: {len(visual_analysis_text)} chars")
                         
-                        # Extract SPICE netlist from response
-                        netlist = _extract_netlist_from_response(response)
-                        
-                        if netlist:
-                            print("\n" + "="*60)
-                            print("📋 GENERATED SPICE NETLIST (Vision-Enhanced):")
-                            print("="*60)
-                            print(netlist[:2000] + "..." if len(netlist) > 2000 else netlist)
-                            print("="*60)
-                            
-                            iteration_count = state.get("iteration_count", 0) + 1
-                            return {
-                                "netlist_code": netlist,
-                                "iteration_count": iteration_count
-                            }
+                        # Log visual analysis for debugging
+                        try:
+                            save_log("vision", "visual_analysis", visual_analysis_text)
+                        except Exception:
+                            pass
                     else:
-                        print(f"  ⚠️ Gemini response issue: {response[:100]}")
+                        print(f"  ⚠️ Gemini response issue: {response[:100] if response else 'None'}")
                 else:
                     print("  ⚠️ No valid images found")
             else:
-                print("  ⚠️ Gemini model not available")
+                print("  ⚠️ Gemini model not available, skipping vision analysis")
                 
         except Exception as e:
-            print(f"  ⚠️ Vision generation failed: {e}")
+            print(f"  ⚠️ Vision analysis failed: {e}")
+    else:
+        print("\n📷 Step 1: No images available, skipping vision analysis")
     
     # ================================================================
-    # Strategy 2: Small-Signal Model Generation
+    # Step 2: Merge Context (RAG context + Visual Analysis)
     # ================================================================
-    if design_mode == "small_signal":
-        print("\n🔬 Generating Small-Signal Model...")
-        
-        try:
-            chain = SMALL_SIGNAL_GENERATION_PROMPT | llm
-            
-            result = chain.invoke({
-                "query": query,
-                "context": context if context else "Use standard small-signal model parameters."
-            })
-            
-            netlist = result.content
-            
-            print("✅ Small-signal model generated successfully!")
-            print("\n" + "="*60)
-            print("📋 GENERATED SPICE NETLIST (Small-Signal):")
-            print("="*60)
-            print(netlist)
-            print("="*60)
-            
-            iteration_count = state.get("iteration_count", 0) + 1
-            return {
-                "netlist_code": netlist,
-                "iteration_count": iteration_count
-            }
-            
-        except Exception as e:
-            print(f"  ⚠️ Small-signal generation failed: {e}, falling back to structured...")
+    print("\n📚 Step 2: Merging context...")
+    
+    full_context_parts = []
+    
+    if context:
+        full_context_parts.append(f"=== RAG Retrieved Knowledge ===\n{context}")
+    
+    if visual_analysis_text:
+        full_context_parts.append(f"=== Visual Analysis from Circuit Schematics ===\n{visual_analysis_text}")
+    
+    if full_context_parts:
+        full_context = "\n\n".join(full_context_parts)
+    else:
+        full_context = "No specific design knowledge retrieved. Use standard design practices."
+    
+    print(f"  ✓ Full context: {len(full_context)} chars")
     
     # ================================================================
-    # Strategy 3: Structured Generation (Default)
+    # Step 3: Structured Generation (ONLY path - Text to JSON)
     # ================================================================
-    print("\n🔧 Using Structured Generation (Text-to-JSON-to-SPICE)...")
+    print("\n🔧 Step 3: Structured Generation (Text-to-JSON)...")
     
     structured_llm = llm.with_structured_output(CircuitTopology)
     chain = TOPOLOGY_GENERATION_SYSTEM_PROMPT | structured_llm
@@ -518,7 +522,7 @@ def generate_netlist_node(state: AgentState) -> dict:
     try:
         prompt_input = {
             "query": query,
-            "context": context if context else "No specific design knowledge retrieved. Use standard design practices."
+            "context": full_context
         }
         formatted_messages = TOPOLOGY_GENERATION_SYSTEM_PROMPT.format_messages(**prompt_input)
         full_prompt_string = format_messages_to_string(formatted_messages)
@@ -529,14 +533,15 @@ def generate_netlist_node(state: AgentState) -> dict:
     try:
         topology = chain.invoke({
             "query": query,
-            "context": context if context else "No specific design knowledge retrieved. Use standard design practices."
+            "context": full_context
         })
         
-        print("✓ Topology JSON generated successfully")
+        print("  ✓ Topology JSON generated successfully")
         
-        # 保存拓扑 JSON 到文件以便调试
+        # Save topology JSON to file for debugging (using absolute path)
         try:
-            topology_dir = Path("../workspace/topologies")
+            project_root = Path(__file__).parent.parent
+            topology_dir = project_root / "workspace" / "topologies"
             topology_dir.mkdir(parents=True, exist_ok=True)
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
             topology_file = topology_dir / f"topology_{timestamp}.json"
@@ -545,26 +550,21 @@ def generate_netlist_node(state: AgentState) -> dict:
         except Exception as save_error:
             print(f"  ⚠️ Failed to save topology JSON: {save_error}")
         
-        # Print JSON structure for debugging
-        print("\n" + "="*60)
-        print("📋 GENERATED TOPOLOGY JSON:")
-        print("="*60)
-        topology_dict = topology.model_dump()
-        print(json.dumps(topology_dict, indent=2, ensure_ascii=False))
-        print("="*60)
-        
+        # Topology summary (concise output)
         print(f"\n📊 Topology Summary:")
         print(f"  • Title: {topology.title}")
         print(f"  • Devices: {len(topology.devices)}")
         print(f"  • Parameters: {len(topology.parameters)}")
         print(f"  • Analysis Commands: {len(topology.analysis_commands)}")
         
-        # Step 2: Convert topology to SPICE netlist
-        print("\n🔧 Step 2: Converting topology to SPICE netlist...")
+        # ================================================================
+        # Step 4: Convert Topology to SPICE Netlist
+        # ================================================================
+        print("\n🔧 Step 4: Converting topology to SPICE netlist...")
         
         spice_netlist = convert_topology_to_spice(topology)
         
-        print("✓ SPICE netlist generated successfully")
+        print("  ✓ SPICE netlist generated successfully")
         
         # Print SPICE netlist
         print("\n" + "="*60)
@@ -583,7 +583,6 @@ def generate_netlist_node(state: AgentState) -> dict:
         
     except Exception as e:
         print(f"\n✗ Error during structured generation: {str(e)}")
-        import traceback
         traceback.print_exc()
         
         # Fallback to unstructured generation
@@ -596,7 +595,7 @@ def generate_netlist_node(state: AgentState) -> dict:
         try:
             fallback_input = {
                 "query": query,
-                "context": context
+                "context": full_context
             }
             fallback_messages = generation_prompt.format_messages(**fallback_input)
             fallback_prompt_string = format_messages_to_string(fallback_messages)
@@ -606,7 +605,7 @@ def generate_netlist_node(state: AgentState) -> dict:
         
         result = chain.invoke({
             "query": query,
-            "context": context
+            "context": full_context
         })
         
         netlist = result.content

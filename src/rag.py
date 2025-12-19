@@ -35,11 +35,12 @@ from utils.multimodal_index import MultimodalIndex
 load_dotenv()
 
 # Constants
-CHROMA_DB_PATH = "../chroma_db"
+DATA_BASE_ROOT = "../data_base"
+CHROMA_DB_PATH = os.path.join(DATA_BASE_ROOT, "chroma_db")
 COLLECTION_NAME = "analog_circuit_knowledge"
-FIGURES_DIR = "../data_base/figures"
-FORMULAS_DIR = "../data_base/formulas"
-INDEX_PATH = "../data_base/multimodal_index.json"
+FIGURES_DIR = os.path.join(DATA_BASE_ROOT, "figures")
+FORMULAS_DIR = os.path.join(DATA_BASE_ROOT, "formulas")
+INDEX_PATH = os.path.join(DATA_BASE_ROOT, "multimodal_index.json")
 
 
 class MultimodalRAG:
@@ -63,11 +64,20 @@ class MultimodalRAG:
             formulas_dir: 公式图片输出目录
             index_path: 多模态索引文件路径
         """
+        # 确保数据根目录存在
+        os.makedirs(DATA_BASE_ROOT, exist_ok=True)
+        
         self.chroma_db_path = chroma_db_path
         self.collection_name = collection_name
         self.figures_dir = figures_dir
         self.formulas_dir = formulas_dir
         self.index_path = index_path
+        
+        print(f"[MultimodalRAG] 数据根目录: {os.path.abspath(DATA_BASE_ROOT)}")
+        print(f"  • 向量库路径: {chroma_db_path}")
+        print(f"  • 图片目录: {figures_dir}")
+        print(f"  • 公式目录: {formulas_dir}")
+        print(f"  • 索引文件: {index_path}")
         
         # 初始化 embeddings
         self.embeddings = DashScopeEmbeddings(

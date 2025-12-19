@@ -13,6 +13,7 @@ import os
 import json
 from typing import List, Dict, Optional
 from datetime import datetime
+from pathlib import Path
 from pydantic import BaseModel, Field
 from langchain_openai import ChatOpenAI
 from dotenv import load_dotenv
@@ -532,6 +533,17 @@ def generate_netlist_node(state: AgentState) -> dict:
         })
         
         print("✓ Topology JSON generated successfully")
+        
+        # 保存拓扑 JSON 到文件以便调试
+        try:
+            topology_dir = Path("../workspace/topologies")
+            topology_dir.mkdir(parents=True, exist_ok=True)
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            topology_file = topology_dir / f"topology_{timestamp}.json"
+            topology_file.write_text(topology.model_dump_json(indent=2), encoding="utf-8")
+            print(f"  📁 Topology saved to: {topology_file}")
+        except Exception as save_error:
+            print(f"  ⚠️ Failed to save topology JSON: {save_error}")
         
         # Print JSON structure for debugging
         print("\n" + "="*60)

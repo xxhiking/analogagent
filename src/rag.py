@@ -12,7 +12,7 @@ Features:
 
 import os
 import re
-from typing import List, Tuple, Dict, Optional
+from typing import List, Tuple, Dict, Optional, TYPE_CHECKING
 from pathlib import Path
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_community.document_loaders import (
@@ -24,23 +24,17 @@ from langchain_community.document_loaders import (
 from langchain_community.vectorstores import Chroma
 from langchain_community.embeddings import DashScopeEmbeddings
 from langchain_core.documents import Document
-from dotenv import load_dotenv
+
+# Import config
+from config import get_config, Config
 
 # Import multimodal extractors
 from utils.figure_extractor import FigureExtractor
 from utils.formula_extractor import FormulaExtractor
 from utils.multimodal_index import MultimodalIndex
 
-# Load environment variables
-load_dotenv()
-
-# Constants
-DATA_BASE_ROOT = "../data_base"
-CHROMA_DB_PATH = os.path.join(DATA_BASE_ROOT, "chroma_db")
+# Collection name constant
 COLLECTION_NAME = "analog_circuit_knowledge"
-FIGURES_DIR = os.path.join(DATA_BASE_ROOT, "figures")
-FORMULAS_DIR = os.path.join(DATA_BASE_ROOT, "formulas")
-INDEX_PATH = os.path.join(DATA_BASE_ROOT, "multimodal_index.json")
 
 
 class MultimodalRAG:
@@ -48,49 +42,44 @@ class MultimodalRAG:
     
     def __init__(
         self,
-        chroma_db_path: str = CHROMA_DB_PATH,
-        collection_name: str = COLLECTION_NAME,
-        figures_dir: str = FIGURES_DIR,
-        formulas_dir: str = FORMULAS_DIR,
-        index_path: str = INDEX_PATH
+        config: Optional[Config] = None,
+        collection_name: str = COLLECTION_NAME
     ):
         """
         初始化多模态 RAG 引擎
         
         Args:
-            chroma_db_path: ChromaDB 持久化路径
+            config: Config 实例，如果为 None 则使用全局配置
             collection_name: 向量集合名称
-            figures_dir: 图片输出目录
-            formulas_dir: 公式图片输出目录
-            index_path: 多模态索引文件路径
         """
-        # 确保数据根目录存在
-        os.makedirs(DATA_BASE_ROOT, exist_ok=True)
-        
-        self.chroma_db_path = chroma_db_path
+        # 使用传入的 config 或获取全局配置
+        self.config = config or get_config()
         self.collection_name = collection_name
-        self.figures_dir = figures_dir
-        self.formulas_dir = formulas_dir
-        self.index_path = index_path
         
-        print(f"[MultimodalRAG] 数据根目录: {os.path.abspath(DATA_BASE_ROOT)}")
-        print(f"  • 向量库路径: {chroma_db_path}")
-        print(f"  • 图片目录: {figures_dir}")
-        print(f"  • 公式目录: {formulas_dir}")
-        print(f"  • 索引文件: {index_path}")
+        # 从 config 获取路径
+        self.chroma_db_path = self.config.chroma_db_path
+        self.figures_dir = self.config.figures_dir
+        self.formulas_dir = self.config.formulas_dir
+        self.index_path = self.config.index_path
         
-        # 初始化 embeddings
+        print(f"[MultimodalRAG] 数据根目录: {self.config.data_base_root}")
+        print(f"  • 向量库路径: {self.chroma_db_path}")
+        print(f"  • 图片目录: {self.figures_dir}")
+        print(f"  • 公式目录: {self.formulas_dir}")
+        print(f"  • 索引文件: {self.index_path}")
+        
+        # 初始化 embeddings (使用 config 中的模型配置)
         self.embeddings = DashScopeEmbeddings(
-            model="text-embedding-v4",
-            dashscope_api_key=os.getenv("DASHSCOPE_API_KEY")
+            model=self.config.embedding_model,
+            dashscope_api_key=self.config.dashscope_api_key
         )
         
         # 初始化提取器
-        self.figure_extractor = FigureExtractor(output_dir=figures_dir)
-        self.formula_extractor = FormulaExtractor(output_dir=formulas_dir)
+        self.figure_extractor = FigureExtractor(output_dir=self.figures_dir)
+        self.formula_extractor = FormulaExtractor(output_dir=self.formulas_dir)
         
         # 初始化多模态索引
-        self.multimodal_index = MultimodalIndex(index_path=index_path)
+        self.multimodal_index = MultimodalIndex(index_path=self.index_path)
         
         # 向量库 (延迟加载)
         self.vectorstore = None

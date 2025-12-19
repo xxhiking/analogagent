@@ -27,51 +27,36 @@ from prompts import (
     TOPOLOGY_GENERATION_SYSTEM_PROMPT,
     SMALL_SIGNAL_GENERATION_PROMPT,
     VISION_GENERATION_PROMPT,
+    VISION_ANALYSIS_PROMPT,
     REPORT_GENERATION_PROMPT
 )
 from logger import save_log, setup_logging, format_messages_to_string
 from utils.gemini_model import GeminiChatModel, get_gemini_model
+from config import get_config
+import re
+
+# Get global config instance
+config = get_config()
 
 # Initialize logging directories at module load
 setup_logging()
 
-# Load environment variables
+# Load environment variables (config already loads .env)
 load_dotenv()
 
-# Initialize LLM (Qwen via DashScope OpenAI-compatible endpoint)
+# Initialize LLM using config
 llm = ChatOpenAI(
-    base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
-    api_key=os.getenv("DASHSCOPE_API_KEY"),
-    model="qwen3-32b",
-    streaming=True,
-    temperature=0,
+    base_url=config.llm_base_url,
+    api_key=config.dashscope_api_key,
+    model=config.llm_model_name,
+    streaming=config.llm_streaming,
+    temperature=config.llm_temperature,
     model_kwargs={
         "extra_body": {
-            "enable_thinking": False
+            "enable_thinking": config.llm_enable_thinking
         }
     }
 )
-
-
-# ============================================================
-# VISION ANALYSIS PROMPT (for topology description, not SPICE generation)
-# ============================================================
-
-VISION_ANALYSIS_PROMPT = """You are an expert analog circuit designer acting as a topology analyst.
-
-Your task is to **analyze the provided circuit schematic images** to support the generation of a structured netlist.
-
-Please provide a detailed technical description of the circuit in the images:
-1. **Topology Identification**: Identify the overall architecture (e.g., "Two-stage Miller OTA", "LDO with PMOS pass device").
-2. **Component Listing**: List visible components (MOSFETs, Resistors, Capacitors) with their labels (e.g., M1, R1, Cc) and approximate roles.
-3. **Connectivity Analysis**: Describe how key nodes are connected (e.g., "M1 drain connects to M2 source", "Compensation capacitor Cc is between output and gate of MP").
-4. **Parameter Extraction**: Note any visible values (W/L ratios, resistance, capacitance) or bias conditions.
-
-**Output Requirement**:
-- Provide ONLY the technical analysis text.
-- Do NOT generate SPICE code.
-- This analysis will be used as context for a structured data generator.
-"""
 
 
 # ============================================================
@@ -275,6 +260,41 @@ class AnalysisResult(BaseModel):
     )
 
 
+# ============================================================
+# HELPER FUNCTION: Generate Task ID
+# ============================================================
+
+def _generate_task_id(query: str) -> str:
+    """
+    Generate a readable task ID from the user query.
+    
+    Format: KeyWords_YYYYMMDD_HHMM
+    Example: "design a miller LDO" -> "Miller_LDO_20251219_1030"
+    
+    Args:
+        query: User's design query
+        
+    Returns:
+        A unique, readable task ID
+    """
+    # 提取关键词 (保留字母数字，过滤常见词)
+    stop_words = {'a', 'an', 'the', 'design', 'create', 'make', 'build', 'generate', 'for', 'with', 'and', 'or'}
+    
+    # 清理并分词
+    words = re.findall(r'[a-zA-Z0-9]+', query.lower())
+    
+    # 过滤停用词并取前3个关键词
+    keywords = [w.capitalize() for w in words if w not in stop_words][:3]
+    
+    # 组合关键词
+    keyword_part = "_".join(keywords) if keywords else "Circuit"
+    
+    # 添加时间戳
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M")
+    
+    return f"{keyword_part}_{timestamp}"
+
+
 def analyze_query_node(state: AgentState) -> dict:
     """
     Analyze the user query to determine if RAG is needed and generate search queries.
@@ -283,6 +303,7 @@ def analyze_query_node(state: AgentState) -> dict:
     1. Checks if this is a retry (uses human feedback)
     2. Analyzes the query complexity
     3. Generates optimized search queries for RAG
+    4. Generates a unique task_id for file naming
     """
     print("\n" + "="*60)
     print("🔍 ANALYZE QUERY NODE")
@@ -292,9 +313,15 @@ def analyze_query_node(state: AgentState) -> dict:
     if state.get("human_decision") == "retry":
         query = state.get("human_feedback", state["user_query"])
         print(f"🔄 Retrying with feedback: {query}")
+        # 保留原有的 task_id
+        task_id = state.get("task_id", "")
     else:
         query = state["user_query"]
         print(f"📝 Original query: {query}")
+        # 生成新的 task_id
+        task_id = _generate_task_id(query)
+    
+    print(f"🏷️  Task ID: {task_id}")
     
     # Use structured output with the analysis prompt
     structured_llm = llm.with_structured_output(AnalysisResult)
@@ -315,7 +342,8 @@ def analyze_query_node(state: AgentState) -> dict:
         "analysis_reasoning": result.reasoning,
         "needs_rag": result.needs_rag,
         "design_mode": result.design_mode,
-        "search_queries": result.search_queries if result.needs_rag else []
+        "search_queries": result.search_queries if result.needs_rag else [],
+        "task_id": task_id
     }
 
 
@@ -538,14 +566,13 @@ def generate_netlist_node(state: AgentState) -> dict:
         
         print("  ✓ Topology JSON generated successfully")
         
-        # Save topology JSON to file for debugging (using absolute path)
+        # Get task_id from state for file naming
+        task_id = state.get("task_id", datetime.now().strftime("%Y%m%d_%H%M%S"))
+        
+        # Save topology JSON to file using config paths
         try:
-            project_root = Path(__file__).parent.parent
-            topology_dir = project_root / "workspace" / "topologies"
-            topology_dir.mkdir(parents=True, exist_ok=True)
-            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            topology_file = topology_dir / f"topology_{timestamp}.json"
-            topology_file.write_text(topology.model_dump_json(indent=2), encoding="utf-8")
+            topology_file = config.get_topology_path(task_id)
+            Path(topology_file).write_text(topology.model_dump_json(indent=2), encoding="utf-8")
             print(f"  📁 Topology saved to: {topology_file}")
         except Exception as save_error:
             print(f"  ⚠️ Failed to save topology JSON: {save_error}")
@@ -658,12 +685,11 @@ def simulate_node(state: AgentState) -> dict:
     # Initialize simulator (will use mock mode if ngspice unavailable)
     simulator = SpiceSimulator(use_mock=True)  # Force mock mode for reliability
     
-    # Save netlist to temporary file
-    from pathlib import Path
-    workspace_dir = Path("../workspace")  # Relative to src/
-    workspace_dir.mkdir(exist_ok=True)
+    # Get task_id from state for file naming
+    task_id = state.get("task_id", "unknown")
     
-    temp_netlist = workspace_dir / f"temp_iteration_{iteration_count}.sp"
+    # Save netlist to simulation directory using config paths
+    temp_netlist = config.get_simulation_path(task_id, iteration_count)
     
     try:
         with open(temp_netlist, 'w', encoding='utf-8') as f:
@@ -1007,14 +1033,10 @@ def generate_report_node(state: AgentState) -> dict:
 *Date: {date_str}*
 """
     
-    # Save report
+    # Save report using config paths and task_id
     try:
-        from pathlib import Path
-        report_dir = Path("../workspace/reports")
-        report_dir.mkdir(parents=True, exist_ok=True)
-        
-        report_filename = f"design_report_{timestamp}.md"
-        report_path = report_dir / report_filename
+        task_id = state.get("task_id", f"report_{timestamp}")
+        report_path = config.get_report_path(task_id)
         
         with open(report_path, 'w', encoding='utf-8') as f:
             f.write(report_content)

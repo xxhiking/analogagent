@@ -280,6 +280,27 @@ Your task is to:
 
 
 # ============================================================
+# VISION ANALYSIS PROMPT (for topology description, not SPICE generation)
+# ============================================================
+
+VISION_ANALYSIS_PROMPT = """You are an expert analog circuit designer acting as a topology analyst.
+
+Your task is to **analyze the provided circuit schematic images** to support the generation of a structured netlist.
+
+Please provide a detailed technical description of the circuit in the images:
+1. **Topology Identification**: Identify the overall architecture (e.g., "Two-stage Miller OTA", "LDO with PMOS pass device").
+2. **Component Listing**: List visible components (MOSFETs, Resistors, Capacitors) with their labels (e.g., M1, R1, Cc) and approximate roles.
+3. **Connectivity Analysis**: Describe how key nodes are connected (e.g., "M1 drain connects to M2 source", "Compensation capacitor Cc is between output and gate of MP").
+4. **Parameter Extraction**: Note any visible values (W/L ratios, resistance, capacitance) or bias conditions.
+
+**Output Requirement**:
+- Provide ONLY the technical analysis text.
+- Do NOT generate SPICE code.
+- This analysis will be used as context for a structured data generator.
+"""
+
+
+# ============================================================
 # VISION-ENHANCED GENERATION PROMPT (Feature: Gemini 视觉)
 # ============================================================
 

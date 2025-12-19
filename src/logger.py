@@ -7,28 +7,34 @@ import os
 from datetime import datetime
 from pathlib import Path
 
+from config import get_config
+
 # ============================================================
-# BASE DIRECTORIES
+# BASE DIRECTORIES (从 config 获取)
 # ============================================================
 
-# Base log directory (project root level, not inside src/)
-# Get the project root by going up one level from src/
-PROJECT_ROOT = Path(__file__).parent.parent
-BASE_LOG_DIR = PROJECT_ROOT / "logs"
+# 获取全局配置
+_config = get_config()
+
+# 使用 config 中的 logs_dir (位于 workspace/logs)
+BASE_LOG_DIR = Path(_config.logs_dir)
 PROMPTS_DIR = BASE_LOG_DIR / "prompts"
 CONTEXTS_DIR = BASE_LOG_DIR / "contexts"
+VISION_DIR = BASE_LOG_DIR / "vision"
 
 
 def setup_logging() -> None:
     """
     Ensure logging directories exist.
-    Creates ./logs/prompts and ./logs/contexts if they don't exist.
+    Creates workspace/logs/prompts, workspace/logs/contexts, and workspace/logs/vision if they don't exist.
     """
     PROMPTS_DIR.mkdir(parents=True, exist_ok=True)
     CONTEXTS_DIR.mkdir(parents=True, exist_ok=True)
+    VISION_DIR.mkdir(parents=True, exist_ok=True)
     print(f"[Logger] Logging directories initialized:")
     print(f"         - Prompts: {PROMPTS_DIR.absolute()}")
     print(f"         - Contexts: {CONTEXTS_DIR.absolute()}")
+    print(f"         - Vision: {VISION_DIR.absolute()}")
 
 
 def save_log(category: str, filename_prefix: str, content: str) -> str:
@@ -48,8 +54,10 @@ def save_log(category: str, filename_prefix: str, content: str) -> str:
         log_dir = PROMPTS_DIR
     elif category == "contexts":
         log_dir = CONTEXTS_DIR
+    elif category == "vision":
+        log_dir = VISION_DIR
     else:
-        raise ValueError(f"Invalid category: {category}. Must be 'prompts' or 'contexts'.")
+        raise ValueError(f"Invalid category: {category}. Must be 'prompts', 'contexts', or 'vision'.")
     
     # Ensure directory exists
     log_dir.mkdir(parents=True, exist_ok=True)

@@ -60,3 +60,6 @@ class AgentState(TypedDict):
     
     # Report (新增)
     report_path: str
+    
+    # Task ID (新增: 用于统一文件命名)
+    task_id: str  # 例如: "Miller_LDO_20251219_1030"

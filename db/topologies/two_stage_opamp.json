@@ -1,0 +1,39 @@
+{
+  "name": "Two_Stage_OpAmp",
+  "description": "Classic Miller compensated OpAmp. Good for high gain.",
+  "slots": [
+    {
+      "slot_id": "input_stage",
+      "required_type": "diff_pair",
+      "connection_map": {
+        "IN_P": "vp",
+        "IN_N": "vn",
+        "TAIL": "net_tail",
+        "OUT_P": "vo1_p",
+        "OUT_N": "vo1_n"
+      },
+      "description": "Input Differential Stage",
+      "performance_impact": "Dominated by Gm1. Determines Gain-Bandwidth Product (GBW), Input Noise, and Slew Rate.",
+      "suggested_variants": [
+        "PMOS Pair (Lower Noise)",
+        "NMOS Pair (Higher Speed)"
+      ]
+    },
+    {
+      "slot_id": "gain_stage",
+      "required_type": "common_source",
+      "connection_map": {
+        "IN": "vo1_n",
+        "OUT": "vout",
+        "BIAS": "vb2"
+      },
+      "description": "Common Source Gain Stage",
+      "performance_impact": "Provides high voltage gain. Limits output swing and linearity.",
+      "suggested_variants": [
+        "Simple CS",
+        "Cascode CS (Higher Gain, Less Swing)"
+      ]
+    }
+  ],
+  "spice_template": ".subckt OpAmp vp vn vout vdd vss\n* Slot 1\nX_In {{ input_stage_nodes }} {{ input_stage_name }}\n* Slot 2\nX_Gain {{ gain_stage_nodes }} {{ gain_stage_name }}\n\n* Definitions\n{{ subckt_definitions }}\n.ends"
+}

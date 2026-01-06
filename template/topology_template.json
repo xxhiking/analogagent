@@ -1,0 +1,32 @@
+{
+  "name": "Unique_Topology_Name",
+  "description": "一句话描述这个拓扑的功能（例如：高增益二级运放，适合低频高精度应用）。",
+  "slots": [
+    {
+      "slot_id": "slot_1_name",
+      "required_type": "cell_type_category", 
+      "description": "这个位置的通俗名称（例如：输入级 / 负载级）",
+      "performance_impact": "【关键知识】说明这个模块决定了什么指标（例如：决定了噪声和共模抑制比）。Agent 会用这句话来做推理。",
+      "suggested_variants": [
+        "推荐变体 A (理由)",
+        "推荐变体 B (理由)"
+      ],
+      "connection_map": {
+        "CELL_PORT_1": "TOPOLOGY_NET_A",
+        "CELL_PORT_2": "TOPOLOGY_NET_B"
+      }
+    },
+    {
+      "slot_id": "slot_2_name",
+      "required_type": "another_cell_type",
+      "description": "...",
+      "performance_impact": "...",
+      "suggested_variants": [],
+      "connection_map": {
+        "IN": "TOPOLOGY_NET_B", 
+        "OUT": "TOPOLOGY_NET_C"
+      }
+    }
+  ],
+  "spice_template": ".subckt TopoName input output vdd vss\n* Slot 1 definition (自动填充节点和名字)\nX_1 {{ slot_1_name_nodes }} {{ slot_1_name_name }}\n* Slot 2 definition\nX_2 {{ slot_2_name_nodes }} {{ slot_2_name_name }}\n\n* 其他固定元件 (如电容、电阻)\nCc TOPOLOGY_NET_B TOPOLOGY_NET_C 2p\n\n* Definitions block (不要动，用于插入子电路定义)\n{{ subckt_definitions }}\n.ends"
+}

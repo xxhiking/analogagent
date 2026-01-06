@@ -1,0 +1,13 @@
+{
+  "name": "NMOS_Diff_Pair_HighSpeed",
+  "type": "diff_pair",
+  "description": "NMOS input pair, higher mobility for speed.",
+  "ports": [
+    "IN_P",
+    "IN_N",
+    "TAIL",
+    "OUT_P",
+    "OUT_N"
+  ],
+  "spice_content": ".subckt NMOS_Diff_Pair_HighSpeed IN_P IN_N TAIL OUT_P OUT_N\nM1 OUT_N IN_P TAIL vss nmos w=5u l=0.5u\nM2 OUT_P IN_N TAIL vss nmos w=5u l=0.5u\n.ends"
+}

@@ -1,0 +1,11 @@
+{
+  "name": "NMOS_Common_Source_Simple",
+  "type": "common_source",
+  "description": "Simple NMOS common source stage.",
+  "ports": [
+    "IN",
+    "OUT",
+    "BIAS"
+  ],
+  "spice_content": ".subckt NMOS_Common_Source_Simple IN OUT BIAS\nM1 OUT IN vss vss nmos w=20u l=1u\nM2 OUT BIAS vdd vdd pmos w=40u l=1u\n.ends"
+}

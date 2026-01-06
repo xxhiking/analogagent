@@ -1,0 +1,13 @@
+{
+  "name": "PMOS_Diff_Pair_LowNoise",
+  "type": "diff_pair",
+  "description": "PMOS input pair, lower flicker noise.",
+  "ports": [
+    "IN_P",
+    "IN_N",
+    "TAIL",
+    "OUT_P",
+    "OUT_N"
+  ],
+  "spice_content": ".subckt PMOS_Diff_Pair_LowNoise IN_P IN_N TAIL OUT_P OUT_N\nM1 OUT_N IN_P TAIL vdd pmos w=10u l=1u\nM2 OUT_P IN_N TAIL vdd pmos w=10u l=1u\n.ends"
+}

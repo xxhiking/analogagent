@@ -1,0 +1,11 @@
+{
+  "name": "Unique_Cell_Name",
+  "type": "cell_type_category",
+  "description": "描述这个单元的特性（例如：低噪声 PMOS 输入对，大尺寸）。",
+  "ports": [
+    "PORT_1",
+    "PORT_2",
+    "PORT_3"
+  ],
+  "spice_content": ".subckt Unique_Cell_Name PORT_1 PORT_2 PORT_3\n* 这里写标准的 SPICE 网表\nM1 PORT_2 PORT_1 ...\n* 注意：子电路名必须和文件名/name字段一致\n.ends"
+}
